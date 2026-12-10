@@ -183,6 +183,44 @@ export default function App() {
   const circumference = 2 * Math.PI * 44
   const dashOffset = circumference - (score / 100) * circumference
 
+  const renderHistoryList = (closeMobile?: boolean) => {
+    if (history.length === 0) {
+      return <p className="text-xs text-zinc-400">No scans yet.</p>
+    }
+    return history.map((item) => (
+      <button
+        key={item.id}
+        type="button"
+        onClick={() => {
+          setCurrent(item)
+          setError('')
+          if (closeMobile) setMobileHistoryOpen(false)
+        }}
+        className={`w-full text-left p-3 rounded-lg border transition cursor-pointer ${
+          current?.id === item.id
+            ? 'border-zinc-900 bg-zinc-100'
+            : 'border-zinc-200 hover:bg-zinc-50'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-medium truncate">{item.jobTitle}</span>
+          <span
+            className={`text-xs font-semibold px-2 py-0.5 rounded shrink-0 ${
+              item.matchScore >= 75
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : item.matchScore >= 50
+                  ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                  : 'bg-red-50 text-red-700 border border-red-200'
+            }`}
+          >
+            {item.matchScore}%
+          </span>
+        </div>
+        <p className="text-xs text-zinc-500 truncate mt-1">{item.filename}</p>
+      </button>
+    ))
+  }
+
   return (
     <div className="min-h-screen bg-zinc-50 text-zinc-900 flex flex-col md:flex-row overflow-x-hidden">
       <header className="md:hidden sticky top-0 z-20 bg-white border-b border-zinc-200 px-4 py-3 flex items-center justify-between gap-3">
@@ -219,41 +257,7 @@ export default function App() {
             <History className="w-3.5 h-3.5" />
             <span>Recent Scans</span>
           </div>
-          {history.length === 0 ? (
-            <p className="text-xs text-zinc-400">No scans yet.</p>
-          ) : (
-            history.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => {
-                  setCurrent(item)
-                  setError('')
-                  setMobileHistoryOpen(false)
-                }}
-                className={`w-full text-left p-3 rounded-lg border transition cursor-pointer ${
-                  current?.id === item.id
-                    ? 'border-zinc-900 bg-zinc-100'
-                    : 'border-zinc-200 hover:bg-zinc-50'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium truncate">{item.jobTitle}</span>
-                  <span
-                    className={`text-xs font-semibold px-2 py-0.5 rounded shrink-0 ${
-                      item.matchScore >= 75
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        : item.matchScore >= 50
-                          ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                          : 'bg-red-50 text-red-700 border border-red-200'
-                    }`}
-                  >
-                    {item.matchScore}%
-                  </span>
-                </div>
-                <p className="text-xs text-zinc-500 truncate mt-1">{item.filename}</p>
-              </button>
-            ))
-          )}
+          {renderHistoryList(true)}
         </div>
       )}
 
@@ -279,40 +283,7 @@ export default function App() {
         </div>
 
         <div className="mt-3 space-y-2 overflow-y-auto flex-1">
-          {history.length === 0 ? (
-            <p className="text-xs text-zinc-400">No scans yet.</p>
-          ) : (
-            history.map((item) => (
-              <button
-                key={item.id}
-                onClick={() => {
-                  setCurrent(item)
-                  setError('')
-                }}
-                className={`w-full text-left p-3 rounded-lg border transition cursor-pointer ${
-                  current?.id === item.id
-                    ? 'border-zinc-900 bg-zinc-100'
-                    : 'border-zinc-200 hover:bg-zinc-50'
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-medium truncate">{item.jobTitle}</span>
-                  <span
-                    className={`text-xs font-semibold px-2 py-0.5 rounded ${
-                      item.matchScore >= 75
-                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        : item.matchScore >= 50
-                          ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                          : 'bg-red-50 text-red-700 border border-red-200'
-                    }`}
-                  >
-                    {item.matchScore}%
-                  </span>
-                </div>
-                <p className="text-xs text-zinc-500 truncate mt-1">{item.filename}</p>
-              </button>
-            ))
-          )}
+          {renderHistoryList()}
         </div>
       </aside>
 
@@ -337,13 +308,12 @@ export default function App() {
               onDragOver={handleDragOver}
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
-              onClick={() => !resumeText && fileInputRef.current?.click()}
               className={`border-2 border-dashed rounded-xl p-6 sm:p-8 text-center bg-white transition ${
                 isDragging
                   ? 'border-zinc-900 bg-zinc-100/70'
                   : resumeText
                     ? 'border-emerald-300 bg-emerald-50/20'
-                    : 'border-zinc-300 hover:border-zinc-900 cursor-pointer'
+                    : 'border-zinc-300 hover:border-zinc-900'
               }`}
             >
               <input
@@ -376,10 +346,17 @@ export default function App() {
                   </button>
                 </div>
               ) : (
-                <div className="mt-3 space-y-1">
+                <div className="mt-3 space-y-2">
                   <p className="text-sm font-medium text-zinc-800">
-                    Drag & drop your PDF resume here, or click to browse
+                    Drag & drop your PDF resume here
                   </p>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-800 hover:bg-zinc-50 transition cursor-pointer"
+                  >
+                    Browse PDF
+                  </button>
                   <p className="text-xs text-zinc-400">Parsed locally in your browser</p>
                 </div>
               )}
