@@ -18,12 +18,13 @@ type AnalysisResult = {
 
 const app = new Hono<{ Bindings: Bindings }>()
 
-app.use('/api/*', cors())
+app.use('/api/*', cors({ origin: '*', allowHeaders: ['Content-Type', 'X-Session-Id'] }))
 
 const ensureTable = async (db: D1Database) => {
   await db.prepare(
     `CREATE TABLE IF NOT EXISTS analyses (
       id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL DEFAULT '',
       filename TEXT NOT NULL,
       job_title TEXT,
       match_score INTEGER NOT NULL,
@@ -119,6 +120,11 @@ async function analyzeWithGemini(prompt: string, apiKey: string): Promise<Analys
 }
 
 app.post('/api/analyze', async (c) => {
+  const sessionId = c.req.header('X-Session-Id')?.trim()
+  if (!sessionId) {
+    return c.json({ error: 'Missing session ID' }, 400)
+  }
+
   const { resumeText, jobDescription, filename } = await c.req.json<{
     resumeText?: string
     jobDescription?: string
@@ -156,11 +162,12 @@ app.post('/api/analyze', async (c) => {
   })
 
   await c.env.DB.prepare(
-    `INSERT INTO analyses (id, filename, job_title, match_score, matched_keywords, missing_keywords, suggestions)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
+    `INSERT INTO analyses (id, session_id, filename, job_title, match_score, matched_keywords, missing_keywords, suggestions)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
   )
     .bind(
       id,
+      sessionId,
       safeFilename,
       result.jobTitle || 'Target Role',
       Math.min(100, Math.max(0, Math.round(result.matchScore || 0))),
@@ -174,14 +181,22 @@ app.post('/api/analyze', async (c) => {
 })
 
 app.get('/api/history', async (c) => {
+  const sessionId = c.req.header('X-Session-Id')?.trim()
+  if (!sessionId) {
+    return c.json([])
+  }
+
   await ensureTable(c.env.DB)
 
   const { results } = await c.env.DB.prepare(
     `SELECT id, filename, job_title, match_score, matched_keywords, missing_keywords, suggestions, created_at
      FROM analyses
+     WHERE session_id = ?
      ORDER BY created_at DESC
      LIMIT 10`
-  ).all()
+  )
+    .bind(sessionId)
+    .all()
 
   const formatted = results.map((row) => ({
     id: row.id,

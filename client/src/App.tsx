@@ -30,6 +30,16 @@ type Analysis = {
 }
 
 const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5173'
+const SESSION_KEY = 'ai_resume_session_id'
+
+const getSessionId = () => {
+  let id = localStorage.getItem(SESSION_KEY)
+  if (!id) {
+    id = crypto.randomUUID()
+    localStorage.setItem(SESSION_KEY, id)
+  }
+  return id
+}
 
 export default function App() {
   const [resumeText, setResumeText] = useState('')
@@ -47,7 +57,9 @@ export default function App() {
 
   const fetchHistory = async () => {
     try {
-      const res = await fetch(`${API_URL}/api/history`)
+      const res = await fetch(`${API_URL}/api/history`, {
+        headers: { 'X-Session-Id': getSessionId() },
+      })
       if (res.ok) {
         const data = (await res.json()) as Analysis[]
         setHistory(data)
@@ -129,7 +141,10 @@ export default function App() {
     try {
       const res = await fetch(`${API_URL}/api/analyze`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Session-Id': getSessionId(),
+        },
         body: JSON.stringify({ resumeText, jobDescription, filename }),
       })
       if (!res.ok) {
