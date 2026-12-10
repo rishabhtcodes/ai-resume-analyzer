@@ -1,18 +1,18 @@
-import { defineConfig } from 'cf/config'
+import { bindings, defineConfig } from 'cf/config'
 import * as entrypoint from './src/index.ts' with { type: 'cf-worker' }
 
 export default defineConfig({
   worker: {
-    name: 'server',
+    name: 'ai-resume-analyzer-api',
     compatibilityDate: '2026-12-08',
     entrypoint,
     env: {
-      // Declare bindings here with `import { bindings, defineConfig } from 'cf/config'`.
-      // No options are needed for local development:
-      // MY_KV: bindings.kv(),
-      // MY_DB: bindings.d1(),
-      // MY_BUCKET: bindings.r2(),
-      // MY_VAR: bindings.text('my-variable'),
-    }
-  }
+      DB: bindings.d1({
+        id: '65919eef-f358-4f7c-a7e5-02328426e524',
+        name: 'resume-db',
+      }),
+      GROQ_API_KEY: bindings.secret(),
+      GEMINI_API_KEY: bindings.secret(),
+    },
+  },
 })
