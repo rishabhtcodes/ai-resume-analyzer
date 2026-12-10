@@ -57,12 +57,15 @@ ${resumeText}
 `
 
 const parseJsonResponse = (raw: string): AnalysisResult => {
-  const cleaned = raw
-    .trim()
-    .replace(/^```(?:json)?\s*/i, '')
-    .replace(/\s*```$/i, '')
-    .trim()
-  return JSON.parse(cleaned) as AnalysisResult
+  let cleaned = raw.trim()
+  if (cleaned.startsWith('```')) {
+    const firstNewline = cleaned.indexOf('\n')
+    cleaned = firstNewline !== -1 ? cleaned.slice(firstNewline + 1) : cleaned.slice(3)
+  }
+  if (cleaned.endsWith('```')) {
+    cleaned = cleaned.slice(0, -3)
+  }
+  return JSON.parse(cleaned.trim()) as AnalysisResult
 }
 
 async function analyzeWithGroq(prompt: string, apiKey: string): Promise<AnalysisResult> {

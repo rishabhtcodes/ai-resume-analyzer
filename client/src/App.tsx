@@ -70,7 +70,7 @@ export default function App() {
   }
 
   useEffect(() => {
-    fetchHistory()
+    void fetchHistory()
   }, [])
 
   const processFile = async (file: File) => {
@@ -159,7 +159,7 @@ export default function App() {
       }
       const data = (await res.json()) as Analysis
       setCurrent(data)
-      fetchHistory()
+      void fetchHistory()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Analysis failed. Check your backend server and API keys.')
     } finally {
@@ -363,8 +363,11 @@ export default function App() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium mb-2">Target Job Description</label>
+              <label htmlFor="job-description" className="block text-sm font-medium mb-2">
+                Target Job Description
+              </label>
               <textarea
+                id="job-description"
                 rows={8}
                 value={jobDescription}
                 onChange={(e) => setJobDescription(e.target.value)}
