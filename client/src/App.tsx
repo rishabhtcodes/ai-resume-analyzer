@@ -1,122 +1,298 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
-import './App.css'
+import { useEffect, useState } from 'react'
+import { Upload, FileText, History, CheckCircle2, XCircle, AlertCircle, Loader2, ArrowRight } from 'lucide-react'
+import { extractTextFromPdf } from './utils/pdf'
 
-function App() {
-  const [count, setCount] = useState(0)
-
-  return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.tsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
-
-      <div className="ticks"></div>
-
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
-  )
+type Analysis = {
+  id: string
+  filename: string
+  jobTitle: string
+  matchScore: number
+  matchedKeywords: string[]
+  missingKeywords: string[]
+  missingDetails: string[]
+  rewrittenBullets: { original: string; improved: string }[]
+  createdAt?: string
+  provider?: string
 }
 
-export default App
+const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:5173'
+
+export default function App() {
+  const [resumeText, setResumeText] = useState('')
+  const [filename, setFilename] = useState('')
+  const [jobDescription, setJobDescription] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [parsing, setParsing] = useState(false)
+  const [error, setError] = useState('')
+  const [current, setCurrent] = useState<Analysis | null>(null)
+  const [history, setHistory] = useState<Analysis[]>([])
+
+  const fetchHistory = async () => {
+    try {
+      const res = await fetch(`${API_URL}/api/history`)
+      if (res.ok) {
+        const data = (await res.json()) as Analysis[]
+        setHistory(data)
+      }
+    } catch {
+      setError('Could not connect to backend API.')
+    }
+  }
+
+  useEffect(() => {
+    fetchHistory()
+  }, [])
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    if (file.type !== 'application/pdf') {
+      setError('Please upload a PDF file.')
+      return
+    }
+
+    setError('')
+    setParsing(true)
+    setFilename(file.name)
+    try {
+      const text = await extractTextFromPdf(file)
+      if (!text) {
+        setError('Could not extract text. Make sure the PDF is not a scanned image.')
+        setResumeText('')
+      } else {
+        setResumeText(text)
+      }
+    } catch {
+      setError('Failed to parse PDF file.')
+    } finally {
+      setParsing(false)
+    }
+  }
+
+  const handleAnalyze = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!resumeText || !jobDescription.trim()) {
+      setError('Upload a resume PDF and paste a job description first.')
+      return
+    }
+
+    setError('')
+    setLoading(true)
+    try {
+      const res = await fetch(`${API_URL}/api/analyze`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resumeText, jobDescription, filename }),
+      })
+      if (!res.ok) {
+        throw new Error('Analysis request failed.')
+      }
+      const data = (await res.json()) as Analysis
+      setCurrent(data)
+      fetchHistory()
+    } catch {
+      setError('Analysis failed. Check your backend server and API keys.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const score = current?.matchScore ?? 0
+  const circumference = 2 * Math.PI * 44
+  const dashOffset = circumference - (score / 100) * circumference
+
+  return (
+    <div className="min-h-screen bg-zinc-50 text-zinc-900 flex flex-col md:flex-row">
+      <aside className="w-full md:w-72 bg-white border-b md:border-b-0 md:border-r border-zinc-200 p-5 flex flex-col">
+        <div className="flex items-center gap-2 font-semibold text-lg tracking-tight pb-4 border-b border-zinc-200">
+          <FileText className="w-5 h-5" />
+          <span>AI Resume Analyzer</span>
+        </div>
+
+        <button
+          onClick={() => setCurrent(null)}
+          className="mt-4 w-full py-2 px-3 rounded-lg bg-zinc-900 text-white text-sm font-medium hover:bg-zinc-800 transition cursor-pointer"
+        >
+          + New Scan
+        </button>
+
+        <div className="mt-6 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-500">
+          <History className="w-3.5 h-3.5" />
+          <span>Recent Scans</span>
+        </div>
+
+        <div className="mt-3 space-y-2 overflow-y-auto flex-1">
+          {history.length === 0 ? (
+            <p className="text-xs text-zinc-400">No scans yet.</p>
+          ) : (
+            history.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => setCurrent(item)}
+                className={`w-full text-left p-3 rounded-lg border transition cursor-pointer ${
+                  current?.id === item.id
+                    ? 'border-zinc-900 bg-zinc-100'
+                    : 'border-zinc-200 hover:bg-zinc-50'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-medium truncate">{item.jobTitle}</span>
+                  <span className="text-xs font-semibold px-2 py-0.5 rounded bg-zinc-200 text-zinc-800">
+                    {item.matchScore}%
+                  </span>
+                </div>
+                <p className="text-xs text-zinc-500 truncate mt-1">{item.filename}</p>
+              </button>
+            ))
+          )}
+        </div>
+      </aside>
+
+      <main className="flex-1 p-6 md:p-10 max-w-5xl mx-auto w-full">
+        {error && (
+          <div className="mb-6 p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        {!current ? (
+          <form onSubmit={handleAnalyze} className="space-y-6">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight">Analyze Your Resume</h1>
+              <p className="text-sm text-zinc-500 mt-1">
+                Upload your PDF resume and paste the target job description for an instant ATS breakdown.
+              </p>
+            </div>
+
+            <label className="block border-2 border-dashed border-zinc-300 rounded-xl p-8 text-center bg-white hover:border-zinc-900 transition cursor-pointer">
+              <input type="file" accept="application/pdf" onChange={handleFileChange} className="hidden" />
+              <Upload className="w-8 h-8 mx-auto text-zinc-400" />
+              <p className="mt-3 text-sm font-medium">
+                {parsing ? 'Extracting PDF text...' : filename || 'Click to upload Resume (PDF)'}
+              </p>
+              {resumeText && (
+                <p className="mt-1 text-xs text-emerald-700 font-medium">
+                  Extracted {resumeText.length.toLocaleString()} characters
+                </p>
+              )}
+            </label>
+
+            <div>
+              <label className="block text-sm font-medium mb-2">Target Job Description</label>
+              <textarea
+                rows={8}
+                value={jobDescription}
+                onChange={(e) => setJobDescription(e.target.value)}
+                placeholder="Paste the full job description here..."
+                className="w-full rounded-xl border border-zinc-300 bg-white p-4 text-sm focus:outline-none focus:border-zinc-900"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading || parsing}
+              className="px-6 py-3 rounded-xl bg-zinc-900 text-white text-sm font-medium hover:bg-zinc-800 disabled:opacity-50 flex items-center gap-2 cursor-pointer"
+            >
+              {loading && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>{loading ? 'Analyzing Resume...' : 'Analyze Resume'}</span>
+            </button>
+          </form>
+        ) : (
+          <div className="space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-xl border border-zinc-200">
+              <div>
+                <p className="text-xs uppercase tracking-wider text-zinc-500 font-semibold">ATS Report</p>
+                <h1 className="text-2xl font-bold mt-1">{current.jobTitle}</h1>
+                <p className="text-sm text-zinc-500 mt-0.5">{current.filename}</p>
+              </div>
+
+              <div className="relative w-28 h-28 flex items-center justify-center shrink-0">
+                <svg className="w-28 h-28 -rotate-90" viewBox="0 0 100 100">
+                  <circle cx="50" cy="50" r="44" stroke="#e4e4e7" strokeWidth="8" fill="none" />
+                  <circle
+                    cx="50"
+                    cy="50"
+                    r="44"
+                    stroke={score >= 75 ? '#059669' : score >= 50 ? '#d97706' : '#dc2626'}
+                    strokeWidth="8"
+                    fill="none"
+                    strokeDasharray={circumference}
+                    strokeDashoffset={dashOffset}
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <span className="absolute text-xl font-bold">{score}%</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="bg-white p-6 rounded-xl border border-zinc-200">
+                <div className="flex items-center gap-2 font-semibold text-sm mb-4">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  <span>Matched Keywords ({current.matchedKeywords.length})</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {current.matchedKeywords.map((kw, i) => (
+                    <span
+                      key={i}
+                      className="px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200"
+                    >
+                      {kw}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              <div className="bg-white p-6 rounded-xl border border-zinc-200">
+                <div className="flex items-center gap-2 font-semibold text-sm mb-4">
+                  <XCircle className="w-4 h-4 text-red-600" />
+                  <span>Missing Keywords ({current.missingKeywords.length})</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {current.missingKeywords.map((kw, i) => (
+                    <span
+                      key={i}
+                      className="px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-800 border border-red-200"
+                    >
+                      {kw}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white p-6 rounded-xl border border-zinc-200">
+              <h2 className="font-semibold text-sm mb-3">Section Audit & Missing Essentials</h2>
+              <ul className="list-disc pl-5 space-y-1.5 text-sm text-zinc-700">
+                {current.missingDetails.map((detail, i) => (
+                  <li key={i}>{detail}</li>
+                ))}
+              </ul>
+            </div>
+
+            <div className="bg-white p-6 rounded-xl border border-zinc-200">
+              <h2 className="font-semibold text-sm mb-4">Rewritten Bullet Points</h2>
+              <div className="space-y-4">
+                {current.rewrittenBullets.map((item, i) => (
+                  <div key={i} className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-lg bg-zinc-50 border border-zinc-200">
+                    <div>
+                      <p className="text-xs font-semibold uppercase text-zinc-500 mb-1">Original</p>
+                      <p className="text-sm text-zinc-600">{item.original}</p>
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold uppercase text-emerald-700 mb-1 flex items-center gap-1">
+                        <ArrowRight className="w-3.5 h-3.5" /> Improved
+                      </p>
+                      <p className="text-sm text-zinc-900 font-medium">{item.improved}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  )
+}
