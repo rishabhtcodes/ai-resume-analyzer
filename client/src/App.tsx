@@ -11,6 +11,8 @@ import {
   Check,
   RefreshCw,
   Sparkles,
+  Menu,
+  X,
 } from 'lucide-react'
 import { extractTextFromPdf } from './utils/pdf'
 
@@ -40,6 +42,7 @@ export default function App() {
   const [current, setCurrent] = useState<Analysis | null>(null)
   const [history, setHistory] = useState<Analysis[]>([])
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null)
+  const [mobileHistoryOpen, setMobileHistoryOpen] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const fetchHistory = async () => {
@@ -166,8 +169,80 @@ export default function App() {
   const dashOffset = circumference - (score / 100) * circumference
 
   return (
-    <div className="min-h-screen bg-zinc-50 text-zinc-900 flex flex-col md:flex-row">
-      <aside className="w-full md:w-72 bg-white border-b md:border-b-0 md:border-r border-zinc-200 p-5 flex flex-col shrink-0">
+    <div className="min-h-screen bg-zinc-50 text-zinc-900 flex flex-col md:flex-row overflow-x-hidden">
+      <header className="md:hidden sticky top-0 z-20 bg-white border-b border-zinc-200 px-4 py-3 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 font-semibold text-base tracking-tight min-w-0">
+          <img src="/logo.svg" alt="AI Resume Analyzer" className="w-7 h-7 rounded-md shrink-0" />
+          <span className="truncate">AI Resume Analyzer</span>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setCurrent(null)
+              setError('')
+              setMobileHistoryOpen(false)
+            }}
+            className="px-3 py-1.5 rounded-lg bg-zinc-900 text-white text-xs font-medium hover:bg-zinc-800 transition cursor-pointer"
+          >
+            + New
+          </button>
+          <button
+            type="button"
+            onClick={() => setMobileHistoryOpen((prev) => !prev)}
+            aria-label="Toggle scan history"
+            className="p-2 rounded-lg border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 transition cursor-pointer"
+          >
+            {mobileHistoryOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          </button>
+        </div>
+      </header>
+
+      {mobileHistoryOpen && (
+        <div className="md:hidden bg-white border-b border-zinc-200 px-4 py-3 space-y-2 max-h-72 overflow-y-auto">
+          <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-zinc-500">
+            <History className="w-3.5 h-3.5" />
+            <span>Recent Scans</span>
+          </div>
+          {history.length === 0 ? (
+            <p className="text-xs text-zinc-400">No scans yet.</p>
+          ) : (
+            history.map((item) => (
+              <button
+                key={item.id}
+                onClick={() => {
+                  setCurrent(item)
+                  setError('')
+                  setMobileHistoryOpen(false)
+                }}
+                className={`w-full text-left p-3 rounded-lg border transition cursor-pointer ${
+                  current?.id === item.id
+                    ? 'border-zinc-900 bg-zinc-100'
+                    : 'border-zinc-200 hover:bg-zinc-50'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-medium truncate">{item.jobTitle}</span>
+                  <span
+                    className={`text-xs font-semibold px-2 py-0.5 rounded shrink-0 ${
+                      item.matchScore >= 75
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : item.matchScore >= 50
+                          ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                          : 'bg-red-50 text-red-700 border border-red-200'
+                    }`}
+                  >
+                    {item.matchScore}%
+                  </span>
+                </div>
+                <p className="text-xs text-zinc-500 truncate mt-1">{item.filename}</p>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+
+      <aside className="hidden md:flex md:w-72 bg-white border-r border-zinc-200 p-5 flex-col shrink-0">
         <div className="flex items-center gap-2.5 font-semibold text-base tracking-tight pb-4 border-b border-zinc-200">
           <img src="/logo.svg" alt="AI Resume Analyzer" className="w-7 h-7 rounded-md shrink-0" />
           <span>AI Resume Analyzer</span>
@@ -226,7 +301,7 @@ export default function App() {
         </div>
       </aside>
 
-      <main className="flex-1 p-6 md:p-10 max-w-5xl mx-auto w-full">
+      <main className="flex-1 p-4 sm:p-6 md:p-10 max-w-5xl mx-auto w-full min-w-0">
         {error && (
           <div className="mb-6 p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2.5">
             <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -237,7 +312,7 @@ export default function App() {
         {!current ? (
           <form onSubmit={handleAnalyze} className="space-y-6">
             <div>
-              <h1 className="text-2xl font-bold tracking-tight">Analyze Your Resume</h1>
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Analyze Your Resume</h1>
               <p className="text-sm text-zinc-500 mt-1">
                 Upload your PDF resume and paste the target job description for an instant ATS breakdown.
               </p>
@@ -248,7 +323,7 @@ export default function App() {
               onDragLeave={handleDragLeave}
               onDrop={handleDrop}
               onClick={() => !resumeText && fileInputRef.current?.click()}
-              className={`border-2 border-dashed rounded-xl p-8 text-center bg-white transition ${
+              className={`border-2 border-dashed rounded-xl p-6 sm:p-8 text-center bg-white transition ${
                 isDragging
                   ? 'border-zinc-900 bg-zinc-100/70'
                   : resumeText
@@ -309,7 +384,7 @@ export default function App() {
             <button
               type="submit"
               disabled={loading || parsing}
-              className="px-6 py-3 rounded-xl bg-zinc-900 text-white text-sm font-medium hover:bg-zinc-800 disabled:opacity-50 flex items-center gap-2 cursor-pointer"
+              className="w-full sm:w-auto justify-center px-6 py-3 rounded-xl bg-zinc-900 text-white text-sm font-medium hover:bg-zinc-800 disabled:opacity-50 flex items-center gap-2 cursor-pointer"
             >
               {loading && <Loader2 className="w-4 h-4 animate-spin" />}
               <span>{loading ? 'Analyzing Resume...' : 'Analyze Resume'}</span>
@@ -317,8 +392,8 @@ export default function App() {
           </form>
         ) : (
           <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 bg-white p-6 rounded-xl border border-zinc-200">
-              <div className="space-y-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5 bg-white p-5 sm:p-6 rounded-xl border border-zinc-200">
+              <div className="space-y-2 min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-xs uppercase tracking-wider text-zinc-500 font-semibold">ATS Report</span>
                   {current.provider && (
