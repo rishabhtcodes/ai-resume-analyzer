@@ -55,6 +55,15 @@ RESUME:
 ${resumeText}
 `
 
+const parseJsonResponse = (raw: string): AnalysisResult => {
+  const cleaned = raw
+    .trim()
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim()
+  return JSON.parse(cleaned) as AnalysisResult
+}
+
 async function analyzeWithGroq(prompt: string, apiKey: string): Promise<AnalysisResult> {
   const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
@@ -63,7 +72,7 @@ async function analyzeWithGroq(prompt: string, apiKey: string): Promise<Analysis
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: 'llama-3.3-70b-versatile',
+      model: 'openai/gpt-oss-120b',
       response_format: { type: 'json_object' },
       temperature: 0.2,
       messages: [
@@ -80,7 +89,7 @@ async function analyzeWithGroq(prompt: string, apiKey: string): Promise<Analysis
   const data = (await res.json()) as {
     choices: { message: { content: string } }[]
   }
-  return JSON.parse(data.choices[0].message.content) as AnalysisResult
+  return parseJsonResponse(data.choices[0].message.content)
 }
 
 async function analyzeWithGemini(prompt: string, apiKey: string): Promise<AnalysisResult> {
@@ -106,7 +115,7 @@ async function analyzeWithGemini(prompt: string, apiKey: string): Promise<Analys
   const data = (await res.json()) as {
     candidates: { content: { parts: { text: string }[] } }[]
   }
-  return JSON.parse(data.candidates[0].content.parts[0].text) as AnalysisResult
+  return parseJsonResponse(data.candidates[0].content.parts[0].text)
 }
 
 app.post('/api/analyze', async (c) => {
@@ -128,9 +137,15 @@ app.post('/api/analyze', async (c) => {
 
   try {
     result = await analyzeWithGroq(prompt, c.env.GROQ_API_KEY)
-  } catch {
+  } catch (groqErr) {
     provider = 'gemini'
-    result = await analyzeWithGemini(prompt, c.env.GEMINI_API_KEY)
+    try {
+      result = await analyzeWithGemini(prompt, c.env.GEMINI_API_KEY)
+    } catch (geminiErr) {
+      const groqMsg = groqErr instanceof Error ? groqErr.message : String(groqErr)
+      const geminiMsg = geminiErr instanceof Error ? geminiErr.message : String(geminiErr)
+      return c.json({ error: `Groq: ${groqMsg} | Gemini: ${geminiMsg}` }, 502)
+    }
   }
 
   const id = crypto.randomUUID()

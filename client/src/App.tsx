@@ -1,5 +1,17 @@
-import { useEffect, useState } from 'react'
-import { Upload, FileText, History, CheckCircle2, XCircle, AlertCircle, Loader2, ArrowRight } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  Upload,
+  History,
+  CheckCircle2,
+  XCircle,
+  AlertCircle,
+  Loader2,
+  ArrowRight,
+  Copy,
+  Check,
+  RefreshCw,
+  Sparkles,
+} from 'lucide-react'
 import { extractTextFromPdf } from './utils/pdf'
 
 type Analysis = {
@@ -23,9 +35,12 @@ export default function App() {
   const [jobDescription, setJobDescription] = useState('')
   const [loading, setLoading] = useState(false)
   const [parsing, setParsing] = useState(false)
+  const [isDragging, setIsDragging] = useState(false)
   const [error, setError] = useState('')
   const [current, setCurrent] = useState<Analysis | null>(null)
   const [history, setHistory] = useState<Analysis[]>([])
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
 
   const fetchHistory = async () => {
     try {
@@ -43,10 +58,8 @@ export default function App() {
     fetchHistory()
   }, [])
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
-    if (file.type !== 'application/pdf') {
+  const processFile = async (file: File) => {
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
       setError('Please upload a PDF file.')
       return
     }
@@ -59,13 +72,45 @@ export default function App() {
       if (!text) {
         setError('Could not extract text. Make sure the PDF is not a scanned image.')
         setResumeText('')
+        setFilename('')
       } else {
         setResumeText(text)
       }
     } catch {
       setError('Failed to parse PDF file.')
+      setResumeText('')
+      setFilename('')
     } finally {
       setParsing(false)
+    }
+  }
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    await processFile(file)
+    e.target.value = ''
+  }
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (!isDragging) setIsDragging(true)
+  }
+
+  const handleDragLeave = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setIsDragging(false)
+  }
+
+  const handleDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    e.stopPropagation()
+    setIsDragging(false)
+    const file = e.dataTransfer.files?.[0]
+    if (file) {
+      await processFile(file)
     }
   }
 
@@ -85,15 +130,34 @@ export default function App() {
         body: JSON.stringify({ resumeText, jobDescription, filename }),
       })
       if (!res.ok) {
-        throw new Error('Analysis request failed.')
+        let message = `Analysis request failed (HTTP ${res.status}).`
+        try {
+          const errData = (await res.json()) as { error?: string }
+          if (errData?.error) message = errData.error
+        } catch {
+          // keep fallback message
+        }
+        throw new Error(message)
       }
       const data = (await res.json()) as Analysis
       setCurrent(data)
       fetchHistory()
-    } catch {
-      setError('Analysis failed. Check your backend server and API keys.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Analysis failed. Check your backend server and API keys.')
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleCopyBullet = async (text: string, index: number) => {
+    try {
+      await navigator.clipboard.writeText(text)
+      setCopiedIndex(index)
+      setTimeout(() => {
+        setCopiedIndex((prev) => (prev === index ? null : prev))
+      }, 1800)
+    } catch {
+      setError('Failed to copy to clipboard.')
     }
   }
 
@@ -103,15 +167,18 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-zinc-50 text-zinc-900 flex flex-col md:flex-row">
-      <aside className="w-full md:w-72 bg-white border-b md:border-b-0 md:border-r border-zinc-200 p-5 flex flex-col">
-        <div className="flex items-center gap-2 font-semibold text-lg tracking-tight pb-4 border-b border-zinc-200">
-          <FileText className="w-5 h-5" />
+      <aside className="w-full md:w-72 bg-white border-b md:border-b-0 md:border-r border-zinc-200 p-5 flex flex-col shrink-0">
+        <div className="flex items-center gap-2.5 font-semibold text-base tracking-tight pb-4 border-b border-zinc-200">
+          <img src="/logo.svg" alt="AI Resume Analyzer" className="w-7 h-7 rounded-md shrink-0" />
           <span>AI Resume Analyzer</span>
         </div>
 
         <button
-          onClick={() => setCurrent(null)}
-          className="mt-4 w-full py-2 px-3 rounded-lg bg-zinc-900 text-white text-sm font-medium hover:bg-zinc-800 transition cursor-pointer"
+          onClick={() => {
+            setCurrent(null)
+            setError('')
+          }}
+          className="mt-4 w-full py-2.5 px-3 rounded-lg bg-zinc-900 text-white text-sm font-medium hover:bg-zinc-800 transition cursor-pointer"
         >
           + New Scan
         </button>
@@ -128,7 +195,10 @@ export default function App() {
             history.map((item) => (
               <button
                 key={item.id}
-                onClick={() => setCurrent(item)}
+                onClick={() => {
+                  setCurrent(item)
+                  setError('')
+                }}
                 className={`w-full text-left p-3 rounded-lg border transition cursor-pointer ${
                   current?.id === item.id
                     ? 'border-zinc-900 bg-zinc-100'
@@ -137,7 +207,15 @@ export default function App() {
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-sm font-medium truncate">{item.jobTitle}</span>
-                  <span className="text-xs font-semibold px-2 py-0.5 rounded bg-zinc-200 text-zinc-800">
+                  <span
+                    className={`text-xs font-semibold px-2 py-0.5 rounded ${
+                      item.matchScore >= 75
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : item.matchScore >= 50
+                          ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                          : 'bg-red-50 text-red-700 border border-red-200'
+                    }`}
+                  >
                     {item.matchScore}%
                   </span>
                 </div>
@@ -150,9 +228,9 @@ export default function App() {
 
       <main className="flex-1 p-6 md:p-10 max-w-5xl mx-auto w-full">
         {error && (
-          <div className="mb-6 p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{error}</span>
+          <div className="mb-6 p-3.5 rounded-lg bg-red-50 border border-red-200 text-red-700 text-sm flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span className="break-words">{error}</span>
           </div>
         )}
 
@@ -165,18 +243,57 @@ export default function App() {
               </p>
             </div>
 
-            <label className="block border-2 border-dashed border-zinc-300 rounded-xl p-8 text-center bg-white hover:border-zinc-900 transition cursor-pointer">
-              <input type="file" accept="application/pdf" onChange={handleFileChange} className="hidden" />
-              <Upload className="w-8 h-8 mx-auto text-zinc-400" />
-              <p className="mt-3 text-sm font-medium">
-                {parsing ? 'Extracting PDF text...' : filename || 'Click to upload Resume (PDF)'}
-              </p>
-              {resumeText && (
-                <p className="mt-1 text-xs text-emerald-700 font-medium">
-                  Extracted {resumeText.length.toLocaleString()} characters
-                </p>
+            <div
+              onDragOver={handleDragOver}
+              onDragLeave={handleDragLeave}
+              onDrop={handleDrop}
+              onClick={() => !resumeText && fileInputRef.current?.click()}
+              className={`border-2 border-dashed rounded-xl p-8 text-center bg-white transition ${
+                isDragging
+                  ? 'border-zinc-900 bg-zinc-100/70'
+                  : resumeText
+                    ? 'border-emerald-300 bg-emerald-50/20'
+                    : 'border-zinc-300 hover:border-zinc-900 cursor-pointer'
+              }`}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="application/pdf"
+                onChange={handleFileChange}
+                className="hidden"
+              />
+              <Upload className={`w-8 h-8 mx-auto ${isDragging ? 'text-zinc-900' : 'text-zinc-400'}`} />
+
+              {parsing ? (
+                <p className="mt-3 text-sm font-medium text-zinc-700">Extracting PDF text...</p>
+              ) : resumeText ? (
+                <div className="mt-3 space-y-2">
+                  <p className="text-sm font-semibold text-zinc-900">{filename}</p>
+                  <p className="text-xs text-emerald-700 font-medium">
+                    Extracted {resumeText.length.toLocaleString()} characters
+                  </p>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      fileInputRef.current?.click()
+                    }}
+                    className="inline-flex items-center gap-1.5 mt-1 px-3 py-1.5 rounded-lg border border-zinc-300 bg-white text-xs font-medium text-zinc-700 hover:bg-zinc-50 transition cursor-pointer"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    Replace PDF
+                  </button>
+                </div>
+              ) : (
+                <div className="mt-3 space-y-1">
+                  <p className="text-sm font-medium text-zinc-800">
+                    Drag & drop your PDF resume here, or click to browse
+                  </p>
+                  <p className="text-xs text-zinc-400">Parsed locally in your browser</p>
+                </div>
               )}
-            </label>
+            </div>
 
             <div>
               <label className="block text-sm font-medium mb-2">Target Job Description</label>
@@ -200,11 +317,29 @@ export default function App() {
           </form>
         ) : (
           <div className="space-y-6">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-white p-6 rounded-xl border border-zinc-200">
-              <div>
-                <p className="text-xs uppercase tracking-wider text-zinc-500 font-semibold">ATS Report</p>
-                <h1 className="text-2xl font-bold mt-1">{current.jobTitle}</h1>
-                <p className="text-sm text-zinc-500 mt-0.5">{current.filename}</p>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-6 bg-white p-6 rounded-xl border border-zinc-200">
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-xs uppercase tracking-wider text-zinc-500 font-semibold">ATS Report</span>
+                  {current.provider && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-xs font-medium bg-zinc-100 text-zinc-700 border border-zinc-200">
+                      <Sparkles className="w-3 h-3" />
+                      {current.provider}
+                    </span>
+                  )}
+                </div>
+                <h1 className="text-2xl font-bold tracking-tight">{current.jobTitle}</h1>
+                <p className="text-sm text-zinc-500">{current.filename}</p>
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-emerald-50 text-emerald-800 border border-emerald-200">
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                    {current.matchedKeywords.length} Matched
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium bg-red-50 text-red-800 border border-red-200">
+                    <XCircle className="w-3.5 h-3.5 text-red-600" />
+                    {current.missingKeywords.length} Missing
+                  </span>
+                </div>
               </div>
 
               <div className="relative w-28 h-28 flex items-center justify-center shrink-0">
@@ -280,11 +415,32 @@ export default function App() {
                       <p className="text-xs font-semibold uppercase text-zinc-500 mb-1">Original</p>
                       <p className="text-sm text-zinc-600">{item.original}</p>
                     </div>
-                    <div>
-                      <p className="text-xs font-semibold uppercase text-emerald-700 mb-1 flex items-center gap-1">
-                        <ArrowRight className="w-3.5 h-3.5" /> Improved
-                      </p>
-                      <p className="text-sm text-zinc-900 font-medium">{item.improved}</p>
+                    <div className="flex flex-col justify-between gap-3">
+                      <div>
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <p className="text-xs font-semibold uppercase text-emerald-700 flex items-center gap-1">
+                            <ArrowRight className="w-3.5 h-3.5" /> Improved
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => handleCopyBullet(item.improved, i)}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-100 transition cursor-pointer"
+                          >
+                            {copiedIndex === i ? (
+                              <>
+                                <Check className="w-3 h-3 text-emerald-600" />
+                                <span className="text-emerald-700">Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                <span>Copy</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <p className="text-sm text-zinc-900 font-medium">{item.improved}</p>
+                      </div>
                     </div>
                   </div>
                 ))}
